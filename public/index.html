@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Boys vs Girls</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #111; color: #fff; font-family: Arial, sans-serif; text-align: center; min-height: 100vh; overflow: hidden; }
+  #setup { padding: 16px; }
+  #setup input { padding: 10px; font-size: 18px; width: 60%; border-radius: 8px; border: none; }
+  #setup button { padding: 10px 16px; font-size: 18px; border-radius: 8px; border: none; background: #ffd400; font-weight: bold; }
+  #status { font-size: 14px; color: #aaa; margin-top: 6px; }
+  h1 { font-size: 34px; margin: 10px 0; }
+  #scores { display: flex; justify-content: space-between; padding: 0 18px; font-size: 30px; font-weight: bold; }
+  #boysScore { color: #4da3ff; }
+  #girlsScore { color: #ff6fb5; }
+  #arena { position: relative; height: 150px; margin: 20px 10px; background: linear-gradient(90deg, #1b3a66 50%, #6b1d44 50%); border-radius: 16px; overflow: hidden; }
+  #rope { position: absolute; top: 72px; left: 0; right: 0; height: 8px; background: #c9a36b; }
+  #flag { position: absolute; top: 40px; width: 40px; height: 70px; font-size: 52px; transform: translateX(-50%); transition: left 0.25s ease; line-height: 70px; }
+  #mid { position: absolute; left: 50%; top: 0; bottom: 0; width: 3px; background: rgba(255,255,255,0.5); }
+  #banner { font-size: 44px; font-weight: bold; min-height: 60px; margin-top: 10px; }
+  .row { display: flex; gap: 10px; padding: 10px 14px; }
+  .row button { flex: 1; padding: 18px 0; font-size: 22px; font-weight: bold; border: none; border-radius: 14px; color: #fff; }
+  #bBtn { background: #1e78e6; }
+  #gBtn { background: #e63e92; }
+  .small button { background: #333; font-size: 16px; padding: 12px 0; }
+  #hint { font-size: 20px; margin-top: 8px; color: #ddd; }
+</style>
+</head>
+<body>
+<div id="setup">
+  <input id="user" placeholder="Your TikTok username">
+  <button onclick="connectLive()">Connect</button>
+  <div id="status">Not connected. Demo buttons still work.</div>
+</div>
+
+<h1>BOYS vs GIRLS</h1>
+<div id="hint">Type <b>boy</b> or <b>girl</b> in chat!</div>
+<div id="scores"><span id="boysScore">Boys 0</span><span id="girlsScore">Girls 0</span></div>
+
+<div id="arena">
+  <div id="rope"></div>
+  <div id="mid"></div>
+  <div id="flag" style="left:50%">🚩</div>
+</div>
+
+<div id="banner"></div>
+
+<div class="row">
+  <button id="bBtn" onclick="addVote('boys')">BOYS</button>
+  <button id="gBtn" onclick="addVote('girls')">GIRLS</button>
+</div>
+<div class="row small">
+  <button onclick="toggleCrowd()" id="crowdBtn">Simulate crowd</button>
+  <button onclick="giftBoost()">Gift boost</button>
+  <button onclick="resetGame()">Restart</button>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+  let position = 50;      // 0 = Boys win, 100 = Girls win
+  let boys = 0, girls = 0;
+  let over = false;
+  const STEP = 1.2;       // how far one vote pulls
+  let crowdTimer = null;
+
+  function render() {
+    document.getElementById('flag').style.left = position + '%';
+    document.getElementById('boysScore').textContent = 'Boys ' + boys;
+    document.getElementById('girlsScore').textContent = 'Girls ' + girls;
+  }
+
+  function win(side) {
+    over = true;
+    const b = document.getElementById('banner');
+    b.textContent = side === 'boys' ? '💙 BOYS WIN! 💙' : '💖 GIRLS WIN! 💖';
+    b.style.color = side === 'boys' ? '#4da3ff' : '#ff6fb5';
+    stopCrowd();
+    setTimeout(resetGame, 8000);
+  }
+
+  // This is the function the live chat calls.
+  function addVote(side, weight) {
+    if (over) return;
+    const w = weight || 1;
+    if (side === 'boys') { boys += w; position -= STEP * w; }
+    else if (side === 'girls') { girls += w; position += STEP * w; }
+    position = Math.max(0, Math.min(100, position));
+    render();
+    if (position <= 0) win('boys');
+    if (position >= 100) win('girls');
+  }
+
+  function giftBoost() {
+    addVote(Math.random() < 0.5 ? 'boys' : 'girls', 8);
+  }
+
+  function resetGame() {
+    position = 50; boys = 0; girls = 0; over = false;
+    document.getElementById('banner').textContent = '';
+    render();
+  }
+
+  function toggleCrowd() {
+    if (crowdTimer) { stopCrowd(); return; }
+    crowdTimer = setInterval(() => addVote(Math.random() < 0.5 ? 'boys' : 'girls'), 120);
+    document.getElementById('crowdBtn').textContent = 'Stop crowd';
+  }
+  function stopCrowd() {
+    clearInterval(crowdTimer); crowdTimer = null;
+    document.getElementById('crowdBtn').textContent = 'Simulate crowd';
+  }
+
+  // ---- TikTok connection ----
+  const socket = io();
+  const statusEl = document.getElementById('status');
+
+  function connectLive() {
+    const u = document.getElementById('user').value.trim();
+    if (!u) return;
+    statusEl.textContent = 'Connecting...';
+    socket.emit('connectLive', u);
+    localStorage.setItem('tt_user', u);
+  }
+
+  socket.on('status', (s) => {
+    statusEl.textContent = s.message;
+    statusEl.style.color = s.ok ? '#6f6' : '#f88';
+  });
+  socket.on('vote', (v) => addVote(v.side, v.weight));
+  socket.on('like', (l) => {
+    // Every 5 likes gives one random pull.
+    if (Math.random() < Math.min(1, l.count / 5)) {
+      addVote(Math.random() < 0.5 ? 'boys' : 'girls', 1);
+    }
+  });
+  socket.on('gift', (g) => {
+    // Gifts pull more the more coins they cost, up to a cap.
+    const w = Math.min(15, Math.max(3, Math.round(g.coins / 5)));
+    addVote(Math.random() < 0.5 ? 'boys' : 'girls', w);
+  });
+
+  const saved = localStorage.getItem('tt_user');
+  if (saved) document.getElementById('user').value = saved;
+  render();
+</script>
+</body>
+</html>
